@@ -52,6 +52,21 @@ def _read_text(path: Path) -> str:
     return data.decode("utf-8", errors="ignore")
 
 
+_CR_RUN_BEFORE_LF = re.compile(r"\r+\n")
+
+
+def _normalize_bsl_newlines(text: str) -> str:
+    """Normalize line endings of a .bsl file to '\\n'.
+
+    Some exported modules end lines with CR CR LF, and a stray CR occasionally sits
+    inside a line. Git, grep and Read count lines by LF only, while a plain CR->LF
+    replacement adds lines there, so routine line numbers drift from the file.
+    A run of CRs before LF is one line break; any other CR becomes a space (keeps
+    tokens apart without adding a line). 1C exports never use CR alone as a line break.
+    """
+    return _CR_RUN_BEFORE_LF.sub("\n", text).replace("\r", " ")
+
+
 def _sha1(s: str) -> str:
     return hashlib.sha1(s.encode("utf-8")).hexdigest()
 
@@ -615,9 +630,7 @@ def scan_bsl_file(file_path: Path, code_root: Path, project_name: str, config_na
     if not cls:
         return None
 
-    text = _read_text(file_path)
-    # Normalize line endings
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = _normalize_bsl_newlines(_read_text(file_path))
 
     return _scan_bsl_text_impl(text, file_path, code_root, project_name, config_name, cls)
 
@@ -646,7 +659,7 @@ def _decode_bsl_bytes(data: bytes) -> str:
                 continue
         if text is None:
             text = data.decode("utf-8", errors="ignore")
-    return text.replace("\r\n", "\n").replace("\r", "\n")
+    return _normalize_bsl_newlines(text)
 
 
 def parse_bsl_from_bytes(
