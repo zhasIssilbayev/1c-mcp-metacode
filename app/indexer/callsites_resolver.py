@@ -117,9 +117,24 @@ class CallsitesResolver:
         """Build routine_id -> routine dictionary"""
         return {r.get("id"): r for r in routines if r.get("id")}
 
+    @staticmethod
+    def _module_key(r: Mapping[str, Any]) -> Optional[str]:
+        """
+        Key of the module a routine lives in, for resolving direct (unqualified) calls.
+
+        CommonModule routines carry no module_id; their owner_qn identifies the module
+        (one BSL module per common module), so it serves as a synthetic key. Without it,
+        calls between routines of the same common module were never resolved.
+        """
+        module_id = r.get("module_id")
+        if module_id:
+            return module_id
+        owner_qn = r.get("owner_qn")
+        return f"cm:{owner_qn}" if owner_qn else None
+
     def _build_module_index(self, routines: List[Dict[str, Any]]) -> Dict[str, Optional[str]]:
-        """Build routine_id -> module_id dictionary"""
-        return {r.get("id"): r.get("module_id") for r in routines if r.get("id")}
+        """Build routine_id -> module key dictionary (see _module_key)"""
+        return {r.get("id"): self._module_key(r) for r in routines if r.get("id")}
 
     def _build_arity_index(self, routines: List[Dict[str, Any]]) -> Dict[str, Tuple[int, int]]:
         """
@@ -168,7 +183,8 @@ class CallsitesResolver:
         Build the module-based signature lookup.
 
         Returns:
-            namesig_by_module: module_id -> name_low -> [(rid, min_a, max_a, directives), ...]
+            namesig_by_module: module key -> name_low -> [(rid, min_a, max_a, directives), ...]
+            (all routines, exported or not; CommonModule routines keyed by owner_qn)
         """
         namesig_by_module: Mapping[str, Mapping[str, List[Tuple[str, int, int, List[str]]]]] = \
             defaultdict(lambda: defaultdict(list))
@@ -178,9 +194,9 @@ class CallsitesResolver:
             if not rid:
                 continue
 
-            module_id = r.get("module_id")
+            module_id = self._module_key(r)
             if not module_id:
-                continue  # CommonModule routines handled separately
+                continue
 
             name_low = self._name_low(r.get("name") or "")
             directives = r.get("directives", [])
