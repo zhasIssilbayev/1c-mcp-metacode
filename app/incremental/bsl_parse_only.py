@@ -136,6 +136,7 @@ def _build_routines_index(routines: List[Dict[str, Any]]) -> List[Dict[str, Any]
             "export": r.get("export", False),
             "params_json": params,
             "file_path": r.get("file_path"),
+            "form_main_object": r.get("form_main_object"),
             "config_name": r.get("config_name"),
             "body_hash": r.get("body_hash", ""),
             "doc_hash": r.get("doc_hash", ""),

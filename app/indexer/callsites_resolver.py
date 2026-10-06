@@ -2,7 +2,7 @@
 Callsites resolver for BSL code.
 
 Resolves function/procedure calls between routines, handling:
-- Direct calls (within same module)
+- Direct calls (within same module; from an ordinary form also to the ObjectModule exports of its main attribute)
 - Qualified calls (CommonModule.Procedure)
 - Dynamic calls (with runtime evaluation)
 - Notification callbacks
@@ -58,6 +58,8 @@ class CallsitesResolver:
 
         mgr_by_cat_obj_name = self._build_manager_lookups(routines_indexes, arity_by_rid)
 
+        obj_exports = self._build_object_module_export_lookups(routines_indexes, arity_by_rid)
+
         # Resolve callsites
         callers_set: Set[str] = set()
         edges: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
@@ -92,6 +94,13 @@ class CallsitesResolver:
                 commons_sig_by_owner_and_name=commons_sig_by_owner_and_name,
                 mgr_by_cat_obj_name=mgr_by_cat_obj_name,
             )
+
+            if not callee_id and kind == "direct":
+                callee_id = self._resolve_ordinary_form_object_call(
+                    caller, name_low, args_cnt, caller_dirs, obj_exports
+                )
+                if callee_id:
+                    edge_kind = "form_object"
 
             if callee_id:
                 self._add_edge(edges, caller_id, callee_id, edge_kind, line_no)
@@ -276,6 +285,67 @@ class CallsitesResolver:
             )
 
         return mgr
+
+    def _build_object_module_export_lookups(
+        self,
+        routines: List[Dict[str, Any]],
+        arity_by_rid: Dict[str, Tuple[int, int]]
+    ) -> Mapping[Tuple[str, str, str], List[Tuple[str, int, int, List[str], str]]]:
+        """
+        Build lookup for exported routines of ObjectModule.
+
+        Key: (canon_category, object_name_low, routine_name_low)
+        Value: list of (routine_id, min_arity, max_arity, directives, config_name)
+        """
+        lookup: Mapping[Tuple[str, str, str], List[Tuple[str, int, int, List[str], str]]] = defaultdict(list)
+
+        for r in routines:
+            if r.get("module_type") != "ObjectModule" or not r.get("export", False):
+                continue
+            rid = r.get("id")
+            parts = (r.get("owner_qn") or "").split("/")
+            if not rid or len(parts) < 4:
+                continue
+            canons = canon_category(parts[2])
+            if not canons:
+                continue
+            min_a, max_a = arity_by_rid.get(rid, (0, 0))
+            lookup[(canons[0], self._name_low(parts[3]), self._name_low(r.get("name") or ""))].append(
+                (rid, min_a, max_a, r.get("directives", []) or [], parts[1])
+            )
+
+        return lookup
+
+    def _resolve_ordinary_form_object_call(
+        self,
+        caller: Mapping[str, Any],
+        name_low: str,
+        args_cnt: Optional[int],
+        caller_dirs: List[str],
+        obj_exports: Mapping[Tuple[str, str, str], List[Tuple[str, int, int, List[str], str]]]
+    ) -> Optional[str]:
+        """
+        Resolve an unqualified call from an ordinary form to the ObjectModule of its main attribute.
+
+        In an ordinary form the main attribute (e.g. ДокументОбъект of type DocumentObject.X) is
+        part of the module context, so exported routines of X's ObjectModule are callable without
+        a qualifier. `form_main_object` ("<CategoryFolder>/<Name>") is set by the Form.bin scanner
+        only when the main attribute has an *Object type; list forms and managed forms have none.
+        """
+        main_object = caller.get("form_main_object")
+        if not main_object or "/" not in main_object:
+            return None
+        category, obj_name = main_object.split("/", 1)
+        canons = canon_category(category)
+        if not canons:
+            return None
+        cands = obj_exports.get((canons[0], self._name_low(obj_name), name_low)) or []
+        if not cands:
+            return None
+        caller_config = self._config_seg_from_owner_qn(caller.get("owner_qn"))
+        same_config = [c for c in cands if c[4] == caller_config]
+        pool = same_config or cands
+        return self._pick_best_by_arity_and_dir([c[:4] for c in pool], args_cnt, caller_dirs)
 
     def _pick_manager_candidate(
         self,

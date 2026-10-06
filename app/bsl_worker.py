@@ -250,6 +250,7 @@ def worker_bsl_streaming(
                     "params_json": params,  # Keep for callsites resolution
                     # Required by incremental BSLFileArtifact builder: per-file grouping.
                     "file_path": r.get("file_path"),
+                    "form_main_object": r.get("form_main_object"),
                     "config_name": r.get("config_name"),
                     # Per-routine hashes для routine-level incremental diff
                     # (см. bsl_routine_delta.build_delta). Эти поля безопасны на full-load —
@@ -521,6 +522,7 @@ def worker_bsl_hybrid(
                     "params_json": params,  # Keep for callsites resolution
                     # Required by incremental BSLFileArtifact builder: per-file grouping.
                     "file_path": r.get("file_path"),
+                    "form_main_object": r.get("form_main_object"),
                     "config_name": r.get("config_name"),
                     # Per-routine hashes для routine-level incremental diff
                     # (см. bsl_routine_delta.build_delta). Эти поля безопасны на full-load —

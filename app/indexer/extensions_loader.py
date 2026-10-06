@@ -1065,6 +1065,7 @@ class ExtensionsLoader:
                 "directives": r.get("directives", []),
                 "export": r.get("export", False),
                 "params_json": params,
+                "form_main_object": r.get("form_main_object"),
             })
         return index
 

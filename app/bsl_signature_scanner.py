@@ -574,7 +574,25 @@ def scan_bsl_from_form_bin(
 
     # Continue with the same parsing logic as scan_bsl_file
     # (The rest of the function body is identical to scan_bsl_file, starting from line normalization)
-    return _scan_bsl_text_impl(text, file_path, code_root, project_name, config_name, cls)
+    result = _scan_bsl_text_impl(text, file_path, code_root, project_name, config_name, cls)
+
+    # Main attribute of an ordinary form: its ObjectModule exports are callable without a qualifier.
+    main_object = _form_bin_main_object(file_path, code_root)
+    if main_object:
+        for r in result.get("routines") or []:
+            r["form_main_object"] = main_object
+    return result
+
+
+def _form_bin_main_object(file_path: Path, code_root: Path) -> Optional[str]:
+    """Metadata object of the form's main attribute ("<CategoryFolder>/<Name>"), or None."""
+    try:
+        from parsers.form_main_attribute import form_main_object
+        form_text = Path(file_path).read_text(encoding="utf-8", errors="ignore")
+        return form_main_object(form_text, code_root)
+    except Exception:
+        logger.debug("Form main attribute detection failed for %s", file_path, exc_info=True)
+        return None
 
 
 def scan_bsl_file(file_path: Path, code_root: Path, project_name: str, config_name: str) -> Optional[Dict[str, Any]]:
@@ -1338,6 +1356,14 @@ def _scan_bsl_text_impl(
             j += 1
         return j
 
+    def _follows_dot(p: int, start: int) -> bool:
+        """True if the identifier at p is preceded by '.', i.e. it is a member of an expression
+        result such as Функция(...).Метод() — not a call in the module's own scope."""
+        j = p - 1
+        while j >= start and _is_space_or_invisible(text[j]):
+            j -= 1
+        return j >= start and text[j] == "."
+
     def _line_no_at(p: int) -> int:
         try:
             return text.count("\n", 0, p) + 1
@@ -1417,9 +1443,12 @@ def _scan_bsl_text_impl(
                     ident1, j2 = _read_ident_at(i2, seg_end)
                     low_ident1 = _casefold(ident1)
                     k2 = _skip_ws_invis(j2, seg_end)
+                    # Method called on an expression result (Функция(...).Метод()): the receiver type
+                    # is unknown, so it is recorded as "member" and never resolved as a local call.
+                    is_member = _follows_dot(i2, seg_start)
 
                     # Phase 2: dynamic via Выполнить/Вычислить (and ENG synonyms Execute/Evaluate)
-                    if low_ident1 in ("выполнить", "вычислить", "execute", "evaluate"):
+                    if not is_member and low_ident1 in ("выполнить", "вычислить", "execute", "evaluate"):
                         if k2 < seg_end and text[k2] == "(":
                             k3 = _skip_ws_invis(k2 + 1, seg_end)
                             if k3 < seg_end and k3 < seg_end and text[k3] == '"':
@@ -1442,7 +1471,7 @@ def _scan_bsl_text_impl(
                         # fallthrough to generic handling if pattern not matched
 
                     # Phase 2: notification via ОписаниеОповещения / NotificationDescription
-                    if low_ident1 in ("описаниеоповещения", "notificationdescription"):
+                    if not is_member and low_ident1 in ("описаниеоповещения", "notificationdescription"):
                         if k2 < seg_end and text[k2] == "(":
                             # first argument should be a string literal with method name
                             k3 = _skip_ws_invis(k2 + 1, seg_end)
@@ -1490,6 +1519,16 @@ def _scan_bsl_text_impl(
                                 chain_parts.append(ident_seg)
                                 chain_end = after_ident
                                 p = _skip_ws_invis(after_ident, seg_end)
+                            if p < seg_end and text[p] == "(" and is_member:
+                                callsites.append({
+                                    "caller_id": caller_rid,
+                                    "kind": "member",
+                                    "qualifier": None,
+                                    "name": chain_parts[-1],
+                                    "line": _line_no_at(i2),
+                                })
+                                i2 = p + 1
+                                continue
                             if p < seg_end and text[p] == "(":
                                 qualifier_parts = chain_parts[:-1]
                                 callsites.append({
@@ -1507,11 +1546,11 @@ def _scan_bsl_text_impl(
                             # subsequent iterations.
                             i2 = chain_end
                             continue
-                    # Direct call: Ident1 (
+                    # Direct call: Ident1 (   (or a member call on an expression result)
                     if k2 < seg_end and text[k2] == "(":
                         callsites.append({
                             "caller_id": caller_rid,
-                            "kind": "direct",
+                            "kind": "member" if is_member else "direct",
                             "qualifier": None,
                             "name": ident1,
                             "line": _line_no_at(i2),

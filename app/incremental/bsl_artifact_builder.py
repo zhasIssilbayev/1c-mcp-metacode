@@ -85,6 +85,7 @@ def _form_bin_routine_to_index(r: Dict[str, Any]) -> Dict[str, Any]:
         "export": r.get("export", False),
         "params_json": params,
         "file_path": r.get("file_path"),
+        "form_main_object": r.get("form_main_object"),
         "config_name": r.get("config_name"),
         "body_hash": r.get("body_hash", ""),
         "doc_hash": r.get("doc_hash", ""),
