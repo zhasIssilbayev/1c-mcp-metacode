@@ -21,7 +21,8 @@ const pickModules = () => pick(N_BIG, N_RND);
 
   for (const { kind, rel, total } of modules) {
     const lm = await loadModule(mcp, rel);
-    if (lm.error) { (rel.endsWith('.bin') && fs.statSync(`${CFG}/${rel}`).size < 20000 ? notes : problems).push(`${kind} ${rel}: модуль не найден в metacode${rel.endsWith('.bin') ? ' (вероятно, у обычной формы нет модуля)' : ''} (${lm.error.slice(0, 100)})`); continue; }
+    const noCode = rel.endsWith('.bin') && !/(^|\n)\s*(Процедура|Функция)\s/.test(fs.readFileSync(`${CFG}/${rel}`).toString('utf8'));
+    if (lm.error) { (noCode ? notes : problems).push(`${kind} ${rel}: модуль не найден в metacode${rel.endsWith('.bin') ? ' (вероятно, у обычной формы нет модуля)' : ''} (${lm.error.slice(0, 100)})`); continue; }
     const { mod, routines: mRoutines, ownerQn } = lm;
     add(kind, 'modules'); add(kind, 'routines', mRoutines.length);
 
