@@ -5511,18 +5511,33 @@ Use config to scope to one configuration or extension.
                 tgt_label = target_label_map.get(target_type or "") if target_type else None
                 tgt_filter = f"\nAND '{tgt_label}' IN labels(t)" if tgt_label else ""
                 name_cond = apply_match("coalesce(t.name,'')", "binding_target", btm)
+                # Common forms have no Form node: controls hang off the MetadataObject itself.
+                cf_map = scope.map_for("category_name: 'ОбщиеФормы'")
                 cypher = f"""
-MATCH (fc:FormControl)-[r:BINDS_TO]->(t)
-WHERE {name_cond}{tgt_filter}
-MATCH (f:Form)-[:HAS_CONTROL]->(root:FormControl)
-MATCH (root)-[:HAS_CHILD*0..]->(fc)
-MATCH (m:MetadataObject)-[:HAS_FORM]->(f)
-WHERE m.project_name = $project_name{scope.and_alias('m')}
-RETURN m.name AS object, f.name AS form, m.config_name AS config_name,
-  coalesce(fc.name,'') AS control, fc.qualified_name AS control_qn,
-  head([l IN labels(t) WHERE l IN ['Attribute','Dimension','Resource','FormAttribute','MetadataObject']]) AS target_label,
-  coalesce(t.name,'') AS target_name, t.qualified_name AS target_qn,
-  coalesce(r.via,'') AS via
+CALL {{
+  MATCH (fc:FormControl)-[r:BINDS_TO]->(t)
+  WHERE {name_cond}{tgt_filter}
+  MATCH (f:Form)-[:HAS_CONTROL]->(root:FormControl)
+  MATCH (root)-[:HAS_CHILD*0..]->(fc)
+  MATCH (m:MetadataObject)-[:HAS_FORM]->(f)
+  WHERE m.project_name = $project_name{scope.and_alias('m')}
+  RETURN m.name AS object, f.name AS form, m.config_name AS config_name,
+    coalesce(fc.name,'') AS control, fc.qualified_name AS control_qn,
+    head([l IN labels(t) WHERE l IN ['Attribute','Dimension','Resource','FormAttribute','MetadataObject']]) AS target_label,
+    coalesce(t.name,'') AS target_name, t.qualified_name AS target_qn,
+    coalesce(r.via,'') AS via
+  UNION
+  MATCH (fc:FormControl)-[r:BINDS_TO]->(t)
+  WHERE {name_cond}{tgt_filter}
+  MATCH (m:MetadataObject {cf_map})-[:HAS_CONTROL]->(root:FormControl)
+  MATCH (root)-[:HAS_CHILD*0..]->(fc)
+  RETURN m.name AS object, m.name AS form, m.config_name AS config_name,
+    coalesce(fc.name,'') AS control, fc.qualified_name AS control_qn,
+    head([l IN labels(t) WHERE l IN ['Attribute','Dimension','Resource','FormAttribute','MetadataObject']]) AS target_label,
+    coalesce(t.name,'') AS target_name, t.qualified_name AS target_qn,
+    coalesce(r.via,'') AS via
+}}
+RETURN object, form, config_name, control, control_qn, target_label, target_name, target_qn, via
 ORDER BY object, form, control
 SKIP $offset LIMIT $limit
 """.strip()
@@ -5547,6 +5562,8 @@ SKIP $offset LIMIT $limit
                         params["owner_qn"] = owner_qn
                         routine_filter += " AND r.owner_qn = $owner_qn"
 
+                # Common forms have no Form node: events and controls hang off the MetadataObject.
+                cf_map = scope.map_for("category_name: 'ОбщиеФормы'")
                 cypher = f"""
 CALL {{
   MATCH (f:Form)-[:HAS_EVENT]->(e:FormEvent)-[:HAS_EVENT_ACTION]->(a:FormEventAction)-[:HAS_HANDLER]->(r:Routine)
@@ -5564,6 +5581,22 @@ CALL {{
   MATCH (m:MetadataObject)-[:HAS_FORM]->(f)
   WHERE m.project_name = $project_name{scope.and_alias('m')}
   RETURN DISTINCT m.name AS object, f.name AS form,
+    coalesce(fc.name,'ControlEvent') AS source,
+    coalesce(e.name,'') AS event, a.call_type AS call_type, r.id AS routine_id,
+    coalesce(r.name,'') AS routine, coalesce(r.owner_qn,'') AS routine_owner_qn,
+    m.config_name AS config_name
+  UNION
+  MATCH (m:MetadataObject {cf_map})-[:HAS_EVENT]->(e:FormEvent)-[:HAS_EVENT_ACTION]->(a:FormEventAction)-[:HAS_HANDLER]->(r:Routine)
+  WHERE {routine_filter}
+  RETURN m.name AS object, m.name AS form, 'Form' AS source,
+    coalesce(e.name,'') AS event, a.call_type AS call_type, r.id AS routine_id,
+    coalesce(r.name,'') AS routine, coalesce(r.owner_qn,'') AS routine_owner_qn,
+    m.config_name AS config_name
+  UNION
+  MATCH (m:MetadataObject {cf_map})-[:HAS_CONTROL]->(root:FormControl)
+  MATCH (root)-[:HAS_CHILD*0..]->(fc:FormControl)-[:HAS_EVENT]->(e:FormEvent)-[:HAS_EVENT_ACTION]->(a:FormEventAction)-[:HAS_HANDLER]->(r:Routine)
+  WHERE {routine_filter}
+  RETURN DISTINCT m.name AS object, m.name AS form,
     coalesce(fc.name,'ControlEvent') AS source,
     coalesce(e.name,'') AS event, a.call_type AS call_type, r.id AS routine_id,
     coalesce(r.name,'') AS routine, coalesce(r.owner_qn,'') AS routine_owner_qn,
