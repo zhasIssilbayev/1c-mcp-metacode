@@ -296,6 +296,27 @@ def _is_keyword_at(text: str, idx: int, kw: str) -> bool:
     return prev_ok and next_ok
 
 
+def _is_routine_keyword_at(text: str, idx: int) -> bool:
+    return (_is_keyword_at(text, idx, "Процедура") or _is_keyword_at(text, idx, "Procedure") or
+            _is_keyword_at(text, idx, "Функция") or _is_keyword_at(text, idx, "Function"))
+
+
+def _skip_async_modifier(text: str, idx: int) -> int:
+    """Index of the routine keyword after an `Асинх`/`Async` modifier, or idx unchanged.
+
+    Async routines (platform 8.3.21+) are declared as "Асинх Процедура Имя(...)".
+    """
+    for kw in ("Асинх", "Async"):
+        if _is_keyword_at(text, idx, kw):
+            j = idx + len(kw)
+            n = len(text)
+            while j < n and text[j] in (" ", "\t"):
+                j += 1
+            if j > idx + len(kw) and _is_routine_keyword_at(text, j):
+                return j
+    return idx
+
+
 def _scanner_posix_file_path(file_path: Path, code_root: Path) -> str:
     p = file_path if isinstance(file_path, Path) else Path(file_path)
     base = Path(settings.data_directory)
@@ -964,6 +985,7 @@ def _scan_bsl_text_impl(
             # skip leading spaces/invisibles on the line
             while kw_idx < n and _is_space_or_invisible(text[kw_idx]):
                 kw_idx += 1
+            kw_idx = _skip_async_modifier(text, kw_idx)
         is_proc = False
         is_func = False
         if at_line_start:
@@ -1148,8 +1170,7 @@ def _scan_bsl_text_impl(
                 k += 1
             if k < n and text[k] not in ("\n", "&", "#", "/"):
                 # keep directives if the line actually starts with a header keyword
-                if not (_is_keyword_at(text, k, "Процедура") or _is_keyword_at(text, k, "Procedure") or
-                        _is_keyword_at(text, k, "Функция") or _is_keyword_at(text, k, "Function")):
+                if not _is_routine_keyword_at(text, _skip_async_modifier(text, k)):
                     pending_directives = []
 
         i += 1
