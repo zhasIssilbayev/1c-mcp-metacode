@@ -3,7 +3,11 @@ const fs = require('fs');
 const path = require('path');
 const { parse } = require('./mcp');
 
-const CFG = (process.env.METACODE_CONFIG_DIR || '/path/to/config').split(path.sep).join('/');
+if (!process.env.METACODE_CONFIG_DIR) {
+  console.error('Не задан METACODE_CONFIG_DIR — каталог XML-выгрузки конфигурации, которую индексирует сервер.');
+  process.exit(2);
+}
+const CFG = process.env.METACODE_CONFIG_DIR.split(path.sep).join('/').replace(/\/+$/, '');
 const CONFIG_NAME = 'УправлениеТорговымПредприятиемДляКазахстана';
 const APP_KIND = 'Модуль приложения/сеанса';
 

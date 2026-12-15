@@ -19,10 +19,11 @@
 node tests/mcp/smoke.js http://localhost:6001/mcp prod.json > prod.txt
 node tests/mcp/smoke.js http://localhost:6002/mcp dev.json  > dev.txt
 node tests/mcp/compare.js prod.json dev.json      # различия ждём только там, где менялся код
+export METACODE_CONFIG_DIR=/path/to/config  # XML-выгрузка, которую индексирует сервер
 node tests/mcp/modules.js http://localhost:6002/mcp
 ```
 
-`modules.js` читает выгрузку из `METACODE_CONFIG_DIR` (по умолчанию `/path/to/config`).
+`modules.js` и `semantic.js` читают выгрузку из `METACODE_CONFIG_DIR` (обязательна).
 Ожидаемое вычисляется из исходников на каждом запуске; модули выбираются случайно, так что
 прогоны покрывают разные модули.
 
